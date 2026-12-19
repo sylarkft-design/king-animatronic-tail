@@ -45,18 +45,27 @@ El movimiento se gobierna mediante una ley de **impedancia variable** con autori
 ```text
 king-animatronic-tail/
 ├── cad/
-│   └── king_tail_cad.scad     # CAD paramétrico 1:1 (vértebras, TPU, polea, caja 68 mm)
+│   └── king_tail_cad.scad         # CAD paramétrico 1:1 (vértebras, TPU, polea, caja 68 mm)
 ├── src/
-│   ├── config.py              # Constantes físicas y criterio anti-pandeo
-│   ├── cpg.py                 # Fusión BPM/HRV/IMU, CPG de Hopf y override manual
-│   ├── mujoco_builder.py      # Generador procedural del modelo MJCF de 24 vértebras
-│   ├── simulate.py            # Ejecutor MuJoCo (--headless rápido o --view 3D)
-│   └── analyze.py             # Exportación de telemetría CSV y gráficas
+│   ├── config.py                  # Constantes físicas y criterio anti-pandeo
+│   ├── cpg.py                     # Fusión BPM/HRV/IMU, CPG de Hopf y override manual
+│   ├── mujoco_builder.py          # Generador procedural del modelo MJCF de 24 vértebras
+│   ├── simulate.py                # Ejecutor MuJoCo (--headless rápido o --view 3D)
+│   ├── analyze.py                 # Exportación de telemetría CSV y gráficas
+│   ├── admittance.py              # Control de Admitancia Virtual por IMU (250 Hz)
+│   ├── biometrics.py              # Filtro de artefactos R-R (Malik) + HMM Bayesiano (4 Hz)
+│   └── residual.py                # Dinámica Residual Sim-to-Real + estudio de ablación
 ├── tests/
-│   └── test_physics.py        # Validación automática (anti-pandeo, límites, pull-only)
+│   ├── test_physics.py            # Pruebas de física base, anti-pandeo y límites STS3215
+│   ├── test_admittance.py         # Pruebas de Admitancia Virtual y rechazo de ruido IMU
+│   ├── test_biometrics.py         # Pruebas de rechazo R-R y estabilidad HMM
+│   └── test_residual.py           # Pruebas de footprint ESP32-S3 y ablación OOD
 ├── results/
-│   ├── summary_report.png     # Gráfica de validación generada por el simulador
-│   └── telemetry.csv          # Series temporales completas de la simulación
+│   ├── summary_report.png         # Validación física completa (v1.0)
+│   ├── admittance_validation.png  # Benchmark Admitancia IMU (v1.1)
+│   ├── biometrics_validation.png  # Benchmark Filtro HMM (v1.1)
+│   ├── residual_ablation.png      # Ablación Sim-to-Real (v2.0)
+│   └── telemetry.csv              # Series temporales de la simulación
 └── requirements.txt
 ```
 
@@ -105,9 +114,29 @@ Para cerrar la brecha entre la simulación ideal y el hardware físico real (ser
 
 ---
 
-## 7. Hoja de ruta
+## 7. Dinámica Residual *Sim-to-Real* (`v2.0`)
+
+Para compensar perturbaciones reales no modeladas al vestir el esqueleto (**+40 % masa** de espuma y pelaje, **+65 % rigidez**, **2.4× amortiguamiento**, **12× fricción seca de Coulomb** y elasticidad de cables con $\eta = 72\%$), `src/residual.py` entrena en NumPy puro un modelo **Híbrido Physics-Informed + Random Fourier Features** de **564 parámetros (`2.20 KB` RAM, entrenamiento en `53 ms`)**.
+
+Evaluado sobre una maniobra no vista de 12 s (tramo *In-Distribution* de Acecho + tramo *Out-of-Distribution* de Combate erguido y latigazo rápido):
+
+| Controlador | In-Distribution | OOD (Combate + Latigazo) | RMSE Total | Reducción vs. Nominal |
+| :--- | :---: | :---: | :---: | :---: |
+| **1. Nominal (solo física)** | `2.42°` | `8.14°` | `5.92°` | — |
+| **2. ML Puro Caja Negra (RFF)** | `10.71°` | `24.91°` | `18.83°` | `-218.1 %` (colapsa en OOD) |
+| **3. Híbrido Física + Residuo** | **`0.91°`** | **`2.24°`** | **`1.68°`** | **`-71.6 %`** |
+
+* Torque pico del controlador híbrido en la planta perturbada: **`0.65 N·m`** (margen superior a 4.5× frente al bloqueo de `2.94 N·m` del STS3215).
+* Suite completa de validación: **`13 passed`** (`python -m pytest -v`).
+
+![Estudio de Ablación Sim-to-Real v2.0](results/residual_ablation.png)
+
+---
+
+## 8. Hoja de ruta
 
 - [x] **v1.0:** Gemelo digital en MuJoCo (24 vértebras + 8 tendones), CPG de Hopf, fusión biométrica base, pruebas automáticas y CAD paramétrico 1:1.
 - [x] **v1.1:** Control de Admitancia Virtual por IMU (250 Hz) para servos no reversibles y filtro probabilístico HMM sobre intervalos $R\text{-}R$ con artefactos.
-- [ ] **v2.0 (Siguiente):** Estudio de ablación de Dinámica Residual (*Sim-to-Real* compensando fricción de cables, histéresis de espuma y arrastre del pelaje con ML ligero).
-- [ ] **Hardware:** Impresión del kit de calibración (3 vértebras), firmware en ESP32-S3 y ensamble físico 1:1.
+- [x] **v2.0:** Estudio de ablación de Dinámica Residual (*Sim-to-Real* compensando pelaje, espuma y fricción con 2.20 KB para ESP32-S3).
+- [ ] **v2.1 (Siguiente):** Exportador automático de pesos a `C++` (`tail_controller.h`) y arquitectura de firmware en tiempo real para **ESP32-S3** (FreeRTOS: lazo IMU/Admitancia a 250 Hz + BLE/HMM a 4 Hz).
+- [ ] **Hardware:** Impresión del kit de calibración (3 vértebras), ensamble de la caja lumbar de 68 mm y calibración física 1:1.
