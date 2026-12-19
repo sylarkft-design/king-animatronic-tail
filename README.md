@@ -87,9 +87,27 @@ Para inspeccionar o exportar las piezas `.stl` en **OpenSCAD**, abre `cad/king_t
 
 ---
 
-## 6. Hoja de ruta
+## 6. Validación de Hardware Realista (`v1.1`)
+
+Para cerrar la brecha entre la simulación ideal y el hardware físico real (servos no reversibles **Feetech STS3215**, **IMU ICM-42688-P** ruidosa y banda pectoral **BLE**), la versión `v1.1` incorpora dos módulos validados con pruebas automáticas (`11 passed`):
+
+* **Control de Admitancia Virtual por IMU (`src/admittance.py`):** Integra a 250 Hz un modelo lagrangiano reducido de las 24 vértebras excitado por lecturas ruidosas de IMU para reproducir la inercia pasiva usando servos en modo posición rígida.
+  * Correlación frente a física pasiva ideal: **`r = 0.879`**
+  * Error lateral de punta (RMSE): **`23.12 cm` (rígido) → `11.80 cm` (con Admitancia)**
+  * Torque pico en modo pasivo: **`0.34 N·m`** (vs. `0.98 N·m` continuos del STS3215)
+* **Filtro de Artefactos R-R + HMM Bayesiano (`src/biometrics.py`):** Filtra latidos perdidos y dobles disparos (regla de Malik) y estima el estado emocional mediante un filtro *Forward* a 4 Hz acoplado directamente al CPG.
+  * Precisión de estado bajo ruido y artefactos: **`74.6 %` (v1.0) → `89.6 %` (HMM v1.1)**
+  * Cambios de estado (ideal = 3): **`15` (v1.0) → `3` (HMM v1.1)**, con **0 falsos combates**
+
+![Validación de Admitancia Virtual por IMU](results/admittance_validation.png)
+
+![Validación del Filtro Bayesiano HMM](results/biometrics_validation.png)
+
+---
+
+## 7. Hoja de ruta
 
 - [x] **v1.0:** Gemelo digital en MuJoCo (24 vértebras + 8 tendones), CPG de Hopf, fusión biométrica base, pruebas automáticas y CAD paramétrico 1:1.
-- [ ] **v1.1 (En progreso):** Simulación de Admitancia Virtual por IMU (para servos no reversibles) y estimación probabilística de estado afectivo (HMM sobre intervalos $R\text{-}R$ con ruido).
-- [ ] **v2.0:** Estudio de ablación de Dinámica Residual (*Sim-to-Real* compensando fricción y pelaje con ML ligero).
+- [x] **v1.1:** Control de Admitancia Virtual por IMU (250 Hz) para servos no reversibles y filtro probabilístico HMM sobre intervalos $R\text{-}R$ con artefactos.
+- [ ] **v2.0 (Siguiente):** Estudio de ablación de Dinámica Residual (*Sim-to-Real* compensando fricción de cables, histéresis de espuma y arrastre del pelaje con ML ligero).
 - [ ] **Hardware:** Impresión del kit de calibración (3 vértebras), firmware en ESP32-S3 y ensamble físico 1:1.
